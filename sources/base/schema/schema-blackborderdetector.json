@@ -25,6 +25,33 @@
 			"required" : true,
 			"propertyOrder" : 2
 		},
+		"detectWhite" :
+		{
+			"type" : "boolean",
+			"format" : "checkbox",
+			"title" : "edt_conf_bb_detectWhite_title",
+			"default" : false,
+			"required" : true,
+			"propertyOrder" : 3
+		},
+		"whiteThreshold" :
+		{
+			"type" : "integer",
+			"format" : "stepper",
+			"step" : 1,
+			"title" : "edt_conf_bb_whiteThreshold_title",
+			"minimum" : 0,
+			"maximum" : 50,
+			"default" : 5,
+			"append" : "edt_append_percent",
+			"required" : true,
+			"options" : {
+				"dependencies" : {
+					"detectWhite" : true
+				}
+			},
+			"propertyOrder" : 4
+		},
 		"unknownFrameCnt"    :
 		{
 			"type" : "integer",
@@ -35,7 +62,7 @@
 			"default" : 600,
 			"access" : "expert",
 			"required" : true,
-			"propertyOrder" : 3
+			"propertyOrder" : 5
 		},
 		"borderFrameCnt" :
 		{
@@ -47,7 +74,7 @@
 			"default" : 50,
 			"access" : "expert",
 			"required" : true,
-			"propertyOrder" : 4
+			"propertyOrder" : 6
 		},
 		"maxInconsistentCnt" :
 		{
@@ -59,7 +86,7 @@
 			"default" : 10,
 			"access" : "expert",
 			"required" : true,
-			"propertyOrder" : 5
+			"propertyOrder" : 7
 		},
 		"blurRemoveCnt" :
 		{
@@ -71,7 +98,7 @@
 			"default" : 1,
 			"access" : "expert",
 			"required" : true,
-			"propertyOrder" : 6
+			"propertyOrder" : 8
 		},
 		"mode" :
 		{
@@ -83,7 +110,7 @@
 				"enum_titles" : ["edt_conf_enum_bbdefault", "edt_conf_enum_bbclassic", "edt_conf_enum_bbosd", "edt_conf_enum_bbletterbox"]
 			},
 			"required" : true,
-			"propertyOrder" : 7
+			"propertyOrder" : 9
 		}
 	},
 	"additionalProperties" : false

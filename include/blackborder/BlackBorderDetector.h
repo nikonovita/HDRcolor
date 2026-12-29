@@ -15,7 +15,7 @@ namespace hyperhdr
 	class BlackBorderDetector
 	{
 	public:
-		BlackBorderDetector(double threshold);
+		BlackBorderDetector(double threshold, bool detectWhite = false, double whiteThreshold = 0.05);
 		static uint8_t calculateThreshold(double blackborderThreshold);
 		BlackBorder process(const Image<ColorRgb>& image) const;
 		BlackBorder process_classic(const Image<ColorRgb>& image) const;
@@ -23,12 +23,16 @@ namespace hyperhdr
 		BlackBorder process_letterbox(const Image<ColorRgb>& image) const;
 
 	private:
-		inline bool isBlack(const ColorRgb& color) const
+		inline bool isBorder(const ColorRgb& color) const
 		{
-			return (color.red < _blackborderThreshold) && (color.green < _blackborderThreshold) && (color.blue < _blackborderThreshold);
+			const bool isBlack = (color.red < _blackborderThreshold) && (color.green < _blackborderThreshold) && (color.blue < _blackborderThreshold);
+			const bool isWhite = _detectWhite && (color.red >= _whiteborderThreshold) && (color.green >= _whiteborderThreshold) && (color.blue >= _whiteborderThreshold);
+			return isBlack || isWhite;
 		}
 
 	private:
 		const uint8_t _blackborderThreshold;
+		const bool _detectWhite;
+		const uint8_t _whiteborderThreshold;
 	};
 }

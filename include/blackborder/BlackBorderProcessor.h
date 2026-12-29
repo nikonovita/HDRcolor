@@ -49,6 +49,8 @@ namespace hyperhdr
 		unsigned _consistentCnt;
 		unsigned _inconsistentCnt;
 		double _oldThreshold;
+		bool _detectWhite;
+		double _oldWhiteThreshold;
 		bool _hardDisabled;
 		bool _userEnabled;
 	};
