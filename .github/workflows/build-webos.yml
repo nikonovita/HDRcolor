@@ -1,0 +1,144 @@
+name: Build LG webOS package
+on:
+  push:
+    branches: [white-bar-detection]
+    paths: [.github/workflows/build-webos.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  webos:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      TOOLCHAIN_DIR: /opt/arm-webos-linux-gnueabi_sdk-buildroot
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: hyperhdr-repo
+          submodules: recursive
+
+      - uses: actions/checkout@v7
+        with:
+          repository: webosbrew/hyperhdr-webos-loader
+          ref: 5eab12da5a5bbe2f8e54dff33f4471fe47f51e03
+          path: loader
+          submodules: recursive
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 14.x
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y cmake build-essential flatbuffers-compiler pkg-config xz-utils
+
+      - name: Download webOS SDK
+        run: |
+          curl --fail --location --retry 3 https://github.com/openlgtv/buildroot-nc4/releases/download/2026.11-webos/arm-webos-linux-gnueabi_sdk-buildroot-x86_64.tar.gz -o sdk.tar.gz
+          tar -xf sdk.tar.gz -C /opt
+          cd "$TOOLCHAIN_DIR"
+          ./relocate-sdk.sh
+          find "$TOOLCHAIN_DIR/bin" -type f -iname 'perl*' -delete
+
+      - name: Build HyperHDR for webOS ARM
+        run: |
+          cmake -S hyperhdr-repo -B hyperhdr-repo/build \
+            -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN_DIR/share/buildroot/toolchainfile.cmake" \
+            -DCMAKE_BUILD_TYPE=Release -DPLATFORM=linux \
+            -DDO_NOT_USE_QT_VERSION_6_LIBS=ON \
+            -DENABLE_V4L2=OFF -DENABLE_X11=OFF -DENABLE_PIPEWIRE=OFF \
+            -DENABLE_SOUNDCAPLINUX=OFF -DENABLE_CEC=OFF -DENABLE_PROTOBUF=OFF \
+            -DENABLE_FRAMEBUFFER=OFF -DENABLE_POWER_MANAGEMENT=OFF \
+            -DENABLE_SYSTRAY=OFF -DENABLE_BONJOUR=OFF \
+            -DUSE_PRECOMPILED_HEADERS=OFF -DUSE_EMBEDDED_WEB_RESOURCES=ON
+          cmake --build hyperhdr-repo/build --parallel 2
+
+      - name: Build webOS frontend and service
+        working-directory: loader
+        run: |
+          git config --global url."https://github.com/".insteadOf ssh://git@github.com/
+          npm ci
+          npm run build -- --env production
+          cmake -S service -B service/build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN_DIR/share/buildroot/toolchainfile.cmake"
+          cmake --build service/build --parallel 2
+          mkdir -p dist/service/hyperhdr
+          cp -r service/build/dist/* dist/service/
+          cp -r ../hyperhdr-repo/build/bin/* dist/service/hyperhdr/
+          cp -r ../hyperhdr-repo/build/lib/*.so* dist/service/hyperhdr/ 2>/dev/null || true
+          for lut in lut_lin_tables lut_lin_tables_dv lut_lin_tables_hdr; do
+            unxz -dc "resources/$lut.3d.zst.xz" > "dist/service/hyperhdr/$lut.3d.zst"
+          done
+
+      - name: Bundle target runtime libraries
+        run: |
+          python3 - <<'PY'
+          import os, pathlib, re, shutil, subprocess
+          sdk = pathlib.Path(os.environ["TOOLCHAIN_DIR"])
+          root = sdk / "arm-webos-linux-gnueabi/sysroot"
+          target = pathlib.Path("loader/dist/service/hyperhdr")
+          readelf = str(next((sdk / "bin").glob("*-readelf")))
+          system = {"libc.so.6", "libm.so.6", "libpthread.so.0", "librt.so.1",
+                    "libdl.so.2", "libresolv.so.2", "libutil.so.1", "ld-linux.so.3"}
+          libraries = {}
+          for directory in [root / "lib", root / "usr/lib"]:
+              for path in directory.rglob("*.so*"):
+                  if path.is_file():
+                      libraries.setdefault(path.name, path)
+          plugins = root / "usr/lib/qt/plugins"
+          for group, name in [("sqldrivers", "libqsqlite.so"), ("imageformats", "libqjpeg.so")]:
+              source = plugins / group / name
+              if source.exists():
+                  (target / group).mkdir(exist_ok=True)
+                  shutil.copy2(source, target / group / name)
+          pending = [p for p in target.rglob("*") if p.is_file()]
+          scanned = set()
+          while pending:
+              binary = pending.pop()
+              if binary in scanned:
+                  continue
+              scanned.add(binary)
+              info = subprocess.run([readelf, "-d", str(binary)], capture_output=True, text=True)
+              for name in re.findall(r"\(NEEDED\).*?\[(.*?)\]", info.stdout):
+                  if name in system:
+                      continue
+                  destination = target / name
+                  if not destination.exists():
+                      if name not in libraries:
+                          raise SystemExit(f"Missing target library: {name}")
+                      shutil.copy2(libraries[name], destination)
+                  pending.append(destination)
+          result = subprocess.check_output([readelf, "-h", str(target / "hyperhdr")], text=True)
+          print(result)
+          if "ARM" not in result:
+              raise SystemExit("Expected an ARM executable")
+          PY
+
+      - name: Package LG IPK
+        working-directory: loader
+        run: |
+          node - <<'JS'
+          const fs = require("fs");
+          for (const file of ["package.json", "appinfo.json"]) {
+            const data = JSON.parse(fs.readFileSync(file, "utf8"));
+            data.version = "24.0.1";
+            fs.writeFileSync(file, JSON.stringify(data, null, 2) + "\n");
+          }
+          const app = JSON.parse(fs.readFileSync("dist/appinfo.json", "utf8"));
+          app.version = "24.0.1";
+          fs.writeFileSync("dist/appinfo.json", JSON.stringify(app, null, 2) + "\n");
+          JS
+          chmod +x dist/service/autostart.sh dist/service/loader_service dist/service/start_hyperhdr dist/service/hyperhdr/hyperhdr
+          npm run package
+          test -s org.webosbrew.hyperhdr.loader_24.0.1_all.ipk
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: HyperHDR-LG-webOS-white-bars
+          path: loader/*.ipk
+          if-no-files-found: error
