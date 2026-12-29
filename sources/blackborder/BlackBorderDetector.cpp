@@ -7,8 +7,10 @@
 
 using namespace hyperhdr;
 
-BlackBorderDetector::BlackBorderDetector(double threshold)
+BlackBorderDetector::BlackBorderDetector(double threshold, bool detectWhite, double whiteThreshold)
 	: _blackborderThreshold(calculateThreshold(threshold))
+	, _detectWhite(detectWhite)
+	, _whiteborderThreshold(255 - calculateThreshold(whiteThreshold))
 {
 }
 
@@ -51,8 +53,8 @@ BlackBorder BlackBorderDetector::process(const Image<ColorRgb>& image) const
 	int yCenter = height / 2;
 
 
-	int firstNonBlackXPixelIndex = -1;
-	int firstNonBlackYPixelIndex = -1;
+	int firstNonBorderXPixelIndex = -1;
+	int firstNonBorderYPixelIndex = -1;
 
 	width--; // remove 1 pixel to get end pixel index
 	height--;
@@ -60,11 +62,11 @@ BlackBorder BlackBorderDetector::process(const Image<ColorRgb>& image) const
 	// find first X pixel of the image
 	for (int x = 0; x < width33percent; ++x)
 	{
-		if (!isBlack(image((width - x), yCenter))
-			|| !isBlack(image(x, height33percent))
-			|| !isBlack(image(x, height66percent)))
+		if (!isBorder(image((width - x), yCenter))
+			|| !isBorder(image(x, height33percent))
+			|| !isBorder(image(x, height66percent)))
 		{
-			firstNonBlackXPixelIndex = x;
+			firstNonBorderXPixelIndex = x;
 			break;
 		}
 	}
@@ -72,11 +74,11 @@ BlackBorder BlackBorderDetector::process(const Image<ColorRgb>& image) const
 	// find first Y pixel of the image
 	for (int y = 0; y < height33percent; ++y)
 	{
-		if (!isBlack(image(xCenter, (height - y)))
-			|| !isBlack(image(width33percent, y))
-			|| !isBlack(image(width66percent, y)))
+		if (!isBorder(image(xCenter, (height - y)))
+			|| !isBorder(image(width33percent, y))
+			|| !isBorder(image(width66percent, y)))
 		{
-			firstNonBlackYPixelIndex = y;
+			firstNonBorderYPixelIndex = y;
 			break;
 		}
 	}
@@ -84,9 +86,9 @@ BlackBorder BlackBorderDetector::process(const Image<ColorRgb>& image) const
 	// Construct result
 	BlackBorder detectedBorder{};
 
-	detectedBorder.unknown = firstNonBlackXPixelIndex == -1 || firstNonBlackYPixelIndex == -1;
-	detectedBorder.horizontalSize = firstNonBlackYPixelIndex;
-	detectedBorder.verticalSize = firstNonBlackXPixelIndex;
+	detectedBorder.unknown = firstNonBorderXPixelIndex == -1 || firstNonBorderYPixelIndex == -1;
+	detectedBorder.horizontalSize = firstNonBorderYPixelIndex;
+	detectedBorder.verticalSize = firstNonBorderXPixelIndex;
 
 	return detectedBorder;
 }
@@ -101,8 +103,8 @@ BlackBorder BlackBorderDetector::process_classic(const Image<ColorRgb>& image) c
 	int height = image.height() / 3;
 	int maxSize = std::max(width, height);
 
-	int firstNonBlackXPixelIndex = -1;
-	int firstNonBlackYPixelIndex = -1;
+	int firstNonBorderXPixelIndex = -1;
+	int firstNonBorderYPixelIndex = -1;
 
 	// find some pixel of the image
 	for (int i = 0; i < maxSize; ++i)
@@ -111,29 +113,29 @@ BlackBorder BlackBorderDetector::process_classic(const Image<ColorRgb>& image) c
 		int y = std::min(i, height);
 
 		const ColorRgb& color = image(x, y);
-		if (!isBlack(color))
+		if (!isBorder(color))
 		{
-			firstNonBlackXPixelIndex = x;
-			firstNonBlackYPixelIndex = y;
+			firstNonBorderXPixelIndex = x;
+			firstNonBorderYPixelIndex = y;
 			break;
 		}
 	}
 
 	// expand image to the left
-	for (; firstNonBlackXPixelIndex > 0; --firstNonBlackXPixelIndex)
+	for (; firstNonBorderXPixelIndex > 0; --firstNonBorderXPixelIndex)
 	{
-		const ColorRgb& color = image(firstNonBlackXPixelIndex - 1, firstNonBlackYPixelIndex);
-		if (isBlack(color))
+		const ColorRgb& color = image(firstNonBorderXPixelIndex - 1, firstNonBorderYPixelIndex);
+		if (isBorder(color))
 		{
 			break;
 		}
 	}
 
 	// expand image to the top
-	for (; firstNonBlackYPixelIndex > 0; --firstNonBlackYPixelIndex)
+	for (; firstNonBorderYPixelIndex > 0; --firstNonBorderYPixelIndex)
 	{
-		const ColorRgb& color = image(firstNonBlackXPixelIndex, firstNonBlackYPixelIndex - 1);
-		if (isBlack(color))
+		const ColorRgb& color = image(firstNonBorderXPixelIndex, firstNonBorderYPixelIndex - 1);
+		if (isBorder(color))
 		{
 			break;
 		}
@@ -142,9 +144,9 @@ BlackBorder BlackBorderDetector::process_classic(const Image<ColorRgb>& image) c
 	// Construct result
 	BlackBorder detectedBorder{};
 
-	detectedBorder.unknown = firstNonBlackXPixelIndex == -1 || firstNonBlackYPixelIndex == -1;
-	detectedBorder.horizontalSize = firstNonBlackYPixelIndex;
-	detectedBorder.verticalSize = firstNonBlackXPixelIndex;
+	detectedBorder.unknown = firstNonBorderXPixelIndex == -1 || firstNonBorderYPixelIndex == -1;
+	detectedBorder.horizontalSize = firstNonBorderYPixelIndex;
+	detectedBorder.verticalSize = firstNonBorderXPixelIndex;
 
 	return detectedBorder;
 }
@@ -165,20 +167,20 @@ BlackBorder BlackBorderDetector::process_letterbox(const Image<ColorRgb>& image)
 	int xCenter = width / 2;
 
 
-	int firstNonBlackYPixelIndex = -1;
+	int firstNonBorderYPixelIndex = -1;
 
 	height--; // remove 1 pixel to get end pixel index
 
 	// find first Y pixel of the image
 	for (int y = 0; y < height33percent; ++y)
 	{
-		if (!isBlack(image(xCenter, y))
-			|| !isBlack(image(width25percent, y))
-			|| !isBlack(image(width75percent, y))
-			|| !isBlack(image(width25percent, (height - y)))
-			|| !isBlack(image(width75percent, (height - y))))
+		if (!isBorder(image(xCenter, y))
+			|| !isBorder(image(width25percent, y))
+			|| !isBorder(image(width75percent, y))
+			|| !isBorder(image(width25percent, (height - y)))
+			|| !isBorder(image(width75percent, (height - y))))
 		{
-			firstNonBlackYPixelIndex = y;
+			firstNonBorderYPixelIndex = y;
 			break;
 		}
 	}
@@ -186,8 +188,8 @@ BlackBorder BlackBorderDetector::process_letterbox(const Image<ColorRgb>& image)
 	// Construct result
 	BlackBorder detectedBorder{};
 
-	detectedBorder.unknown = firstNonBlackYPixelIndex == -1;
-	detectedBorder.horizontalSize = firstNonBlackYPixelIndex;
+	detectedBorder.unknown = firstNonBorderYPixelIndex == -1;
+	detectedBorder.horizontalSize = firstNonBorderYPixelIndex;
 	detectedBorder.verticalSize = 0;
 
 	return detectedBorder;
@@ -207,8 +209,8 @@ BlackBorder BlackBorderDetector::process_osd(const Image<ColorRgb>& image) const
 	int yCenter = height / 2;
 
 
-	int firstNonBlackXPixelIndex = -1;
-	int firstNonBlackYPixelIndex = -1;
+	int firstNonBorderXPixelIndex = -1;
+	int firstNonBorderYPixelIndex = -1;
 
 	width--; // remove 1 pixel to get end pixel index
 	height--;
@@ -217,11 +219,11 @@ BlackBorder BlackBorderDetector::process_osd(const Image<ColorRgb>& image) const
 	int x;
 	for (x = 0; x < width33percent; ++x)
 	{
-		if (!isBlack(image((width - x), yCenter))
-			|| !isBlack(image(x, height33percent))
-			|| !isBlack(image(x, height66percent)))
+		if (!isBorder(image((width - x), yCenter))
+			|| !isBorder(image(x, height33percent))
+			|| !isBorder(image(x, height66percent)))
 		{
-			firstNonBlackXPixelIndex = x;
+			firstNonBorderXPixelIndex = x;
 			break;
 		}
 	}
@@ -230,21 +232,21 @@ BlackBorder BlackBorderDetector::process_osd(const Image<ColorRgb>& image) const
 	for (int y = 0; y < height33percent; ++y)
 	{
 		// left side top + left side bottom + right side top  +  right side bottom
-		if (!isBlack(image(x, y))
-			|| !isBlack(image(x, (height - y)))
-			|| !isBlack(image((width - x), y))
-			|| !isBlack(image((width - x), (height - y))))
+		if (!isBorder(image(x, y))
+			|| !isBorder(image(x, (height - y)))
+			|| !isBorder(image((width - x), y))
+			|| !isBorder(image((width - x), (height - y))))
 		{
-			//					std::cout << "y " << y << " lt " << int(isBlack(color1)) << " lb " << int(isBlack(color2)) << " rt " << int(isBlack(color3)) << " rb " << int(isBlack(color4)) << std::endl;
-			firstNonBlackYPixelIndex = y;
+			//					std::cout << "y " << y << " lt " << int(isBorder(color1)) << " lb " << int(isBorder(color2)) << " rt " << int(isBorder(color3)) << " rb " << int(isBorder(color4)) << std::endl;
+			firstNonBorderYPixelIndex = y;
 			break;
 		}
 	}
 
 	// Construct result
 	BlackBorder detectedBorder{};
-	detectedBorder.unknown = firstNonBlackXPixelIndex == -1 || firstNonBlackYPixelIndex == -1;
-	detectedBorder.horizontalSize = firstNonBlackYPixelIndex;
-	detectedBorder.verticalSize = firstNonBlackXPixelIndex;
+	detectedBorder.unknown = firstNonBorderXPixelIndex == -1 || firstNonBorderYPixelIndex == -1;
+	detectedBorder.horizontalSize = firstNonBorderYPixelIndex;
+	detectedBorder.verticalSize = firstNonBorderXPixelIndex;
 	return detectedBorder;
 }

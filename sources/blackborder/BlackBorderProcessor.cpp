@@ -21,6 +21,8 @@ BlackBorderProcessor::BlackBorderProcessor(HyperHdrInstance* hyperhdr, QObject* 
 	, _consistentCnt(0)
 	, _inconsistentCnt(10)
 	, _oldThreshold(-0.1)
+	, _detectWhite(false)
+	, _oldWhiteThreshold(-0.1)
 	, _hardDisabled(false)
 	, _userEnabled(false)
 {
@@ -210,11 +212,19 @@ void BlackBorderProcessor::handleSettingsUpdate(settings::type type, const QJson
 		_detectionMode = obj["mode"].toString("default");
 		const double newThreshold = obj["threshold"].toDouble(5.0) / 100.0;
 
-		if (_oldThreshold != newThreshold)
+		const bool detectWhite = obj["detectWhite"].toBool(false);
+		const double whiteThreshold = obj["whiteThreshold"].toDouble(5.0) / 100.0;
+
+		if (_oldThreshold != newThreshold || _detectWhite != detectWhite || _oldWhiteThreshold != whiteThreshold)
 		{
 			_oldThreshold = newThreshold;
+			_detectWhite = detectWhite;
+			_oldWhiteThreshold = whiteThreshold;
 
-			_borderDetector = std::make_unique<BlackBorderDetector>(newThreshold);
+			_borderDetector = std::make_unique<BlackBorderDetector>(newThreshold, detectWhite, whiteThreshold);
+			_previousDetectedBorder = { true, -1, -1 };
+			_consistentCnt = 0;
+			_inconsistentCnt = _maxInconsistentCnt;
 		}
 
 		Info("BLACKBORDER", "Set mode to: {:s}", (_detectionMode));
